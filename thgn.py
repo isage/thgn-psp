@@ -9,7 +9,7 @@ import inspect
 import struct
 import os
 from pspimport import PspImport
-from templates import makefiletpl, maintpl, exportstpl, exportfunctpl, hookdeclaretpl, hooksettpl, hooksetsyscalltpl, libhooktpl
+from templates import makefiletpl, maintpl, exportstpl, exportfunctpl, hookdeclaretpl, hooksettpl, hooksetsyscalltpl, hooksetlatertpl, hooksetsyscalllatertpl, libhooktpl
 
 def process_import(file, offset, pimport, out_exports_f, out_main_f):
     file.seek(offset + pimport.name)
@@ -45,9 +45,9 @@ def process_import(file, offset, pimport, out_exports_f, out_main_f):
         else:
             retval['hookdeclare'] += hookdeclaretpl.format(libname,nid)
             if syscall:
-                retval['hookset']['hooks'] += hooksetsyscalltpl.format(libname,nid)
+                retval['hookset']['hooks'] += hooksetsyscalllatertpl.format(libname,nid)
             else:
-                retval['hookset']['hooks'] += hooksettpl.format(libname,nid)
+                retval['hookset']['hooks'] += hooksetlatertpl.format(libname,nid)
 
     return retval
 
@@ -103,8 +103,6 @@ def process_file(filename, outdir):
 
         out_exports_f.write(exportstpl.format(exports))
 
-        # todo: hook immediate if not weak
-        # todo: hook on module load if weak
         out_main_f.write(maintpl.format(hookdeclare, modulename, hookset, hooksetlibs))
 
 

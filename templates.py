@@ -14,7 +14,7 @@ makefiletpl = inspect.cleandoc("""
     USE_KERNEL_LIBC = 1
     USE_KERNEL_LIBS = 1
 
-    LIBS = -lpspsystemctrl_kernel
+    LIBS = -lpspsystemctrl_kernel -lpsploadcore_kernel
 
     PSPSDK = $(shell psp-config --pspsdk-path)
     include $(PSPSDK)/lib/build_prx.mak
@@ -62,6 +62,31 @@ static u32 MakeSyscallStub(void *function) {{
   return stub;
 }}
 
+s32 sceKernelGetModuleIdListForKernel(SceUID *modIdList, u32 size, u32 *modCount, u32 userModsOnly);
+
+u32 sctrlHENFindFunctionOnSystem(const char *libname, u32 nid) {{
+    SceUID mod_list[128] = {{0}};
+    u32 mod_count = 0;
+    s32 res = sceKernelGetModuleIdListForKernel(mod_list, 128, &mod_count, 0);
+
+    if (res != 0) {{
+        return 0;
+    }}
+
+    for (int i = 0; i < mod_count; i++) {{
+        SceUID mod_id = mod_list[i];
+        SceModule* mod = sceKernelFindModuleByUID(mod_id);
+        u32 fn = sctrlHENFindFunctionInMod(mod, libname, nid);
+
+        if (fn != 0) {{
+            return fn;
+        }}
+    }}
+
+    // Not Found
+    return 0;
+}}
+
 
 
 static STMOD_HANDLER previous;
@@ -80,18 +105,28 @@ int lib ## _ ## nid ## _patched(int r0, int r1, int r2, int r3, int r4, int r5, 
 }}
 
 #define HOOK_FUNC(mod, lib, nid) \\
-  lib ## _ ## nid ## _org = (void *) sctrlHENFindFunctionInMod(mod, #lib, nid); \\
+  lib ## _ ## nid ## _org = (void *) sctrlHENFindFunctionOnSystem(#lib, nid); \\
   sctrlHENHookImportByNID(mod, #lib, nid, (void*) lib ## _ ## nid ## _patched, 0);
 
 #define HOOK_FUNC_SYSCALL(mod, lib, nid) \\
-  lib ## _ ## nid ## _org = (void *) sctrlHENFindFunctionInMod(mod, #lib, nid); \\
+  lib ## _ ## nid ## _org = (void *) sctrlHENFindFunctionOnSystem(#lib, nid); \\
   sctrlHENHookImportByNID(mod, #lib, nid, (void*) MakeSyscallStub(lib ## _ ## nid ## _patched), 0);
+
+#define HOOK_FUNC_LATER(mainmod, mod, lib, nid) \\
+  lib ## _ ## nid ## _org = (void *) sctrlHENFindFunctionInMod(mod, #lib, nid); \\
+  sctrlHENHookImportByNID(mainmod, #lib, nid, (void*) lib ## _ ## nid ## _patched, 0);
+
+#define HOOK_FUNC_SYSCALL_LATER(mainmod, mod, lib, nid) \\
+  lib ## _ ## nid ## _org = (void *) sctrlHENFindFunctionInMod(mod, #lib, nid); \\
+  sctrlHENHookImportByNID(mainmod, #lib, nid, (void*) MakeSyscallStub(lib ## _ ## nid ## _patched), 0);
 
 {}
 
+static SceModule *mainmod = NULL;
 
 int OnModuleStart(SceModule *mod) {{
   if (strcmp(mod->modname, "{}") == 0) {{
+    mainmod = mod;
 
 {}
 
@@ -158,3 +193,5 @@ exportfunctpl = "PSP_EXPORT_FUNC({}_0x{:08X}_patched)\n"
 hookdeclaretpl = "DECLARE_HOOK_FUNC({}, 0x{:08X});\n"
 hooksettpl = "    HOOK_FUNC(mod, {}, 0x{:08X});\n"
 hooksetsyscalltpl = "    HOOK_FUNC_SYSCALL(mod, {}, 0x{:08X});\n"
+hooksetlatertpl = "    HOOK_FUNC_LATER(mainmod, mod, {}, 0x{:08X});\n"
+hooksetsyscalllatertpl = "    HOOK_FUNC_SYSCALL_LATER(mainmod, mod, {}, 0x{:08X});\n"
